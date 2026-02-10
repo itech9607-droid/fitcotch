@@ -1,6 +1,7 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
+import { exerciseLibrary } from "./exercises";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import { registerSchema, loginSchema } from "@shared/schema";
@@ -330,6 +331,15 @@ export async function registerRoutes(
     res.json(data);
   });
 
+  app.get("/api/exercises/library", (_req: Request, res: Response) => {
+    res.json(exerciseLibrary);
+  });
+
+  app.get("/api/nutrition/logs/:date", authMiddleware, async (req: Request, res: Response) => {
+    const logs = await storage.getNutritionLogsByDate(req.user!.userId, req.params.date);
+    res.json(logs);
+  });
+
   app.get("/api/dashboard", authMiddleware, async (req: Request, res: Response) => {
     try {
       const userId = req.user!.userId;
@@ -341,7 +351,6 @@ export async function registerRoutes(
       const plans = await storage.getWorkoutPlans(userId);
       const now = new Date();
       const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-      const { default: { select } } = await import("drizzle-orm");
 
       let weeklyWorkouts = 0;
       try {
