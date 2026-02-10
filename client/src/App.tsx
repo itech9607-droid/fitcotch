@@ -1,4 +1,4 @@
-import { Switch, Route } from "wouter";
+import { Switch, Route, useLocation, Redirect } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -68,16 +68,28 @@ function Router() {
     );
   }
 
+  if (user) {
+    return (
+      <Switch>
+        <Route path="/privacy" component={PrivacyPage} />
+        <Route path="/login" component={LoginPage} />
+        <Route path="/register" component={RegisterPage} />
+        <Route path="/">
+          <Redirect to="/dashboard" />
+        </Route>
+        <Route>
+          <AuthenticatedRoutes />
+        </Route>
+      </Switch>
+    );
+  }
+
   return (
     <Switch>
       <Route path="/privacy" component={PrivacyPage} />
       <Route path="/login" component={LoginPage} />
       <Route path="/register" component={RegisterPage} />
-      {user ? (
-        <Route path="/:rest*" component={AuthenticatedRoutes} />
-      ) : (
-        <Route path="/:rest*" component={LandingPage} />
-      )}
+      <Route component={LandingPage} />
     </Switch>
   );
 }
