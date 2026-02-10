@@ -260,7 +260,7 @@ export async function registerRoutes(
   });
 
   app.get("/api/nutrition/logs/summary/:date", authMiddleware, async (req: Request, res: Response) => {
-    const summary = await storage.getNutritionSummaryByDate(req.user!.userId, req.params.date);
+    const summary = await storage.getNutritionSummaryByDate(req.user!.userId, req.params.date as string);
     res.json(summary);
   });
 
@@ -293,7 +293,7 @@ export async function registerRoutes(
   });
 
   app.get("/api/activity/:date", authMiddleware, async (req: Request, res: Response) => {
-    const log = await storage.getActivityLog(req.user!.userId, req.params.date);
+    const log = await storage.getActivityLog(req.user!.userId, req.params.date as string);
     res.json(log || null);
   });
 
@@ -336,7 +336,7 @@ export async function registerRoutes(
   });
 
   app.get("/api/nutrition/logs/:date", authMiddleware, async (req: Request, res: Response) => {
-    const logs = await storage.getNutritionLogsByDate(req.user!.userId, req.params.date);
+    const logs = await storage.getNutritionLogsByDate(req.user!.userId, req.params.date as string);
     res.json(logs);
   });
 
