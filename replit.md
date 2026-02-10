@@ -7,7 +7,15 @@ FitCoach is a Progressive Web App (PWA) for fitness coaching that serves two use
 1. **Trainers** — Manage up to 10 clients, create custom workout/nutrition plans, view client progress
 2. **Independent Clients** — Self-track workouts, nutrition, body measurements, and progress
 
-Core features include JWT authentication, workout plan creation with a built-in exercise library (40+ exercises), nutrition logging with macro tracking, body measurement tracking, activity logging (steps, water, sleep), TDEE/macro calculator (Mifflin-St Jeor equation), trainer-client connection system, weekly/monthly reports with charts, GDPR compliance (data export, account deletion), and light/dark theme support.
+Core features include JWT authentication, workout plan creation with a built-in exercise library (40+ exercises), nutrition logging with macro tracking, body measurement tracking, activity logging (steps, water, sleep), TDEE/macro calculator (Mifflin-St Jeor equation), trainer-client connection system, weekly/monthly reports with charts, GDPR compliance (data export, account deletion), light/dark theme support, and PWA support (installable on mobile devices with offline caching).
+
+### PWA Configuration
+
+- **Manifest**: `client/public/manifest.json` — app name, icons (192x192, 512x512), display: standalone, theme color #1e40af
+- **Service Worker**: `client/public/sw.js` — network-first caching strategy for static assets, bypasses API calls, offline fallback to cached `/`
+- **Registration**: Service worker registered in `client/src/main.tsx` on window load
+- **Meta Tags**: `client/index.html` includes theme-color, apple-mobile-web-app-capable, apple-touch-icon, manifest link, Open Graph tags
+- **Icons**: `client/public/icon-192.png` and `client/public/icon-512.png`
 
 ## User Preferences
 
