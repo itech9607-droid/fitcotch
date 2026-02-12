@@ -28,12 +28,25 @@ import PrivacyPage from "@/pages/privacy";
 import TrainerClientsPage from "@/pages/trainer-clients";
 import TrainerClientOverviewPage from "@/pages/trainer-client-overview";
 import TrainerExercisesPage from "@/pages/trainer-exercises";
+import OnboardingWizard from "@/components/onboarding-wizard";
+import FloatingActionButton from "@/components/floating-action-button";
+import { useState } from "react";
 import { Loader2 } from "lucide-react";
 
 function AuthenticatedRoutes() {
+  const { user } = useAuth();
+  const [showOnboarding, setShowOnboarding] = useState(() => {
+    if (!user) return false;
+    return !localStorage.getItem(`fitcoach_onboarded_${user.id}`);
+  });
+
   return (
-    <AppLayout>
-      <Switch>
+    <>
+      {showOnboarding && (
+        <OnboardingWizard onComplete={() => setShowOnboarding(false)} />
+      )}
+      <AppLayout>
+        <Switch>
         <Route path="/dashboard" component={DashboardPage} />
         <Route path="/workouts" component={WorkoutsPage} />
         <Route path="/workouts/create" component={WorkoutCreatePage} />
@@ -53,7 +66,9 @@ function AuthenticatedRoutes() {
         <Route path="/trainer/exercises" component={TrainerExercisesPage} />
         <Route component={NotFound} />
       </Switch>
+      <FloatingActionButton />
     </AppLayout>
+    </>
   );
 }
 
