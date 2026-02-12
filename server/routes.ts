@@ -371,5 +371,65 @@ export async function registerRoutes(
     }
   });
 
+  app.get("/api/food/search", authMiddleware, async (req: Request, res: Response) => {
+    try {
+      const query = req.query.q as string;
+      if (!query || query.length < 2) {
+        return res.json({ products: [] });
+      }
+      const url = `https://world.openfoodfacts.net/cgi/search.pl?search_terms=${encodeURIComponent(query)}&search_simple=1&action=process&json=1&page_size=15&fields=product_name,brands,nutriments,serving_size,code`;
+      const response = await fetch(url, {
+        headers: { "User-Agent": "FitCoach/1.0 (fitness coaching app)" },
+      });
+      const data = await response.json();
+      const products = (data.products || [])
+        .filter((p: any) => p.product_name)
+        .map((p: any) => ({
+          name: p.product_name,
+          brand: p.brands || "",
+          barcode: p.code || "",
+          servingSize: p.serving_size || "",
+          calories: Math.round(p.nutriments?.["energy-kcal_100g"] || p.nutriments?.["energy-kcal"] || 0),
+          protein: Math.round((p.nutriments?.proteins_100g || 0) * 10) / 10,
+          carbs: Math.round((p.nutriments?.carbohydrates_100g || 0) * 10) / 10,
+          fats: Math.round((p.nutriments?.fat_100g || 0) * 10) / 10,
+        }));
+      res.json({ products });
+    } catch (error) {
+      res.json({ products: [] });
+    }
+  });
+
+  app.get("/api/food/barcode/:code", authMiddleware, async (req: Request, res: Response) => {
+    try {
+      const { code } = req.params;
+      const url = `https://world.openfoodfacts.net/api/v2/product/${code}?fields=product_name,brands,nutriments,serving_size,code`;
+      const response = await fetch(url, {
+        headers: { "User-Agent": "FitCoach/1.0 (fitness coaching app)" },
+      });
+      const data = await response.json();
+      if (data.status === 1 && data.product) {
+        const p = data.product;
+        res.json({
+          found: true,
+          product: {
+            name: p.product_name || "Unknown Product",
+            brand: p.brands || "",
+            barcode: p.code || code,
+            servingSize: p.serving_size || "100g",
+            calories: Math.round(p.nutriments?.["energy-kcal_100g"] || p.nutriments?.["energy-kcal"] || 0),
+            protein: Math.round((p.nutriments?.proteins_100g || 0) * 10) / 10,
+            carbs: Math.round((p.nutriments?.carbohydrates_100g || 0) * 10) / 10,
+            fats: Math.round((p.nutriments?.fat_100g || 0) * 10) / 10,
+          },
+        });
+      } else {
+        res.json({ found: false });
+      }
+    } catch (error) {
+      res.json({ found: false });
+    }
+  });
+
   return httpServer;
 }
