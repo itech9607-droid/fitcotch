@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -14,7 +14,7 @@ import {
   AlertDialogTrigger
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Loader2, Download, Trash2, User } from "lucide-react";
+import { Loader2, Download, Trash2, User, Target, Scale, ArrowRight } from "lucide-react";
 import { Link, useLocation } from "wouter";
 
 export default function ProfilePage() {
@@ -27,6 +27,18 @@ export default function ProfilePage() {
     gender: user?.gender || "",
     heightCm: user?.heightCm || "",
   });
+
+  const { data: goals } = useQuery<any[]>({
+    queryKey: ["/api/goals"],
+  });
+
+  const { data: latestMeasurement } = useQuery<any>({
+    queryKey: ["/api/measurements/latest"],
+  });
+
+  const goal = goals?.[0];
+  const currentWeight = latestMeasurement?.weightKg ? parseFloat(latestMeasurement.weightKg) : null;
+  const targetWeight = goal?.targetWeight ? parseFloat(goal.targetWeight) : null;
 
   useEffect(() => {
     if (user) {
@@ -133,10 +145,66 @@ export default function ProfilePage() {
 
       <Card>
         <CardHeader className="pb-2">
+          <CardTitle className="text-base">Fitness Goals</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {goal ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between py-2 border-b">
+                <div className="flex items-center gap-2">
+                  <Target className="h-4 w-4 text-primary" />
+                  <span className="text-sm">Goal Type</span>
+                </div>
+                <span className="text-sm font-medium capitalize" data-testid="text-goal-type">{goal.goalType?.replace(/_/g, " ") || "Not set"}</span>
+              </div>
+              {currentWeight && (
+                <div className="flex items-center justify-between py-2 border-b">
+                  <div className="flex items-center gap-2">
+                    <Scale className="h-4 w-4 text-muted-foreground" />
+                    <span className="text-sm">Current Weight</span>
+                  </div>
+                  <span className="text-sm font-medium">{currentWeight} kg</span>
+                </div>
+              )}
+              {targetWeight && (
+                <div className="flex items-center justify-between py-2 border-b">
+                  <div className="flex items-center gap-2">
+                    <Target className="h-4 w-4 text-muted-foreground" />
+                    <span className="text-sm">Target Weight</span>
+                  </div>
+                  <span className="text-sm font-medium">{targetWeight} kg</span>
+                </div>
+              )}
+              {currentWeight && targetWeight && (
+                <p className="text-xs text-muted-foreground">
+                  {Math.abs(currentWeight - targetWeight).toFixed(1)} kg to reach your goal
+                </p>
+              )}
+              <Link href="/profile/goals">
+                <Button variant="outline" size="sm" className="w-full gap-1.5 mt-1" data-testid="link-edit-goals">
+                  Edit Goals <ArrowRight className="h-3.5 w-3.5" />
+                </Button>
+              </Link>
+            </div>
+          ) : (
+            <div className="text-center py-4">
+              <p className="text-sm text-muted-foreground mb-3">Set your fitness goals to get personalized targets</p>
+              <Link href="/profile/goals">
+                <Button size="sm" className="gap-1.5" data-testid="link-goals-page">
+                  <Target className="h-3.5 w-3.5" /> Set Goals
+                </Button>
+              </Link>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="pb-2">
           <CardTitle className="text-base">Quick Links</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-wrap gap-2">
-          <Link href="/profile/goals"><Button variant="outline" size="sm" data-testid="link-goals-page">Goal Settings</Button></Link>
+          <Link href="/profile/goals"><Button variant="outline" size="sm" data-testid="link-goals-page-2">Goal Settings</Button></Link>
           <Link href="/settings"><Button variant="outline" size="sm" data-testid="link-settings-page">App Settings</Button></Link>
         </CardContent>
       </Card>

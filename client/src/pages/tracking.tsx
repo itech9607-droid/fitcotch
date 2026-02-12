@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Loader2, Scale, Droplets, Footprints, Moon, Ruler } from "lucide-react";
+import { Loader2, Scale, Droplets, Footprints, Moon, Ruler, TrendingUp, Zap } from "lucide-react";
 import { format } from "date-fns";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, ResponsiveContainer, Tooltip } from "recharts";
 
@@ -57,6 +57,7 @@ export default function TrackingPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/measurements"] });
       queryClient.invalidateQueries({ queryKey: ["/api/measurements/latest"] });
       toast({ title: "Measurement saved!" });
+      setMeasurementForm(f => ({ ...f, weightKg: "", bodyFatPercentage: "", chestCm: "", waistCm: "", hipsCm: "", armsCm: "", thighsCm: "", notes: "" }));
     },
   });
 
@@ -64,6 +65,9 @@ export default function TrackingPage() {
     .filter((m: any) => m.weightKg)
     .map((m: any) => ({ date: format(new Date(m.measurementDate), "MMM d"), weight: parseFloat(m.weightKg) }))
     .reverse();
+
+  const waterGlasses = Math.floor(activityForm.waterMl / 250);
+  const maxGlasses = 10;
 
   return (
     <div className="space-y-4 pb-20 md:pb-0">
@@ -88,18 +92,32 @@ export default function TrackingPage() {
                   <Input type="number" min={0} value={activityForm.steps} onChange={e => setActivityForm(f => ({ ...f, steps: Number(e.target.value) }))} data-testid="input-steps" />
                 </div>
                 <div className="space-y-1.5">
-                  <Label className="flex items-center gap-1.5"><Moon className="h-3.5 w-3.5" />Active Min</Label>
+                  <Label className="flex items-center gap-1.5"><Zap className="h-3.5 w-3.5" />Active Min</Label>
                   <Input type="number" min={0} value={activityForm.activeMinutes} onChange={e => setActivityForm(f => ({ ...f, activeMinutes: Number(e.target.value) }))} data-testid="input-active-minutes" />
-                </div>
-                <div className="space-y-1.5">
-                  <Label className="flex items-center gap-1.5"><Droplets className="h-3.5 w-3.5" />Water (ml)</Label>
-                  <Input type="number" min={0} step={250} value={activityForm.waterMl} onChange={e => setActivityForm(f => ({ ...f, waterMl: Number(e.target.value) }))} data-testid="input-water" />
                 </div>
                 <div className="space-y-1.5">
                   <Label className="flex items-center gap-1.5"><Moon className="h-3.5 w-3.5" />Sleep (hrs)</Label>
                   <Input type="number" min={0} max={24} step={0.5} value={activityForm.sleepHours} onChange={e => setActivityForm(f => ({ ...f, sleepHours: Number(e.target.value) }))} data-testid="input-sleep" />
                 </div>
+                <div className="space-y-1.5">
+                  <Label className="flex items-center gap-1.5"><Droplets className="h-3.5 w-3.5" />Water (ml)</Label>
+                  <Input type="number" min={0} step={250} value={activityForm.waterMl} onChange={e => setActivityForm(f => ({ ...f, waterMl: Number(e.target.value) }))} data-testid="input-water" />
+                </div>
               </div>
+
+              <div>
+                <Label className="text-xs text-muted-foreground mb-2 block">Water intake ({activityForm.waterMl}ml)</Label>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {Array.from({ length: maxGlasses }).map((_, i) => (
+                    <div
+                      key={i}
+                      className={`w-6 h-8 rounded-sm border transition-colors ${i < waterGlasses ? "bg-cyan-500/80 border-cyan-500/50" : "bg-muted border-border"}`}
+                      data-testid={`water-glass-${i}`}
+                    />
+                  ))}
+                </div>
+              </div>
+
               <div className="flex flex-wrap gap-2">
                 {[250, 500, 750].map(ml => (
                   <Button key={ml} variant="outline" size="sm" onClick={() => setActivityForm(f => ({ ...f, waterMl: f.waterMl + ml }))} data-testid={`button-water-${ml}`}>
@@ -124,19 +142,33 @@ export default function TrackingPage() {
                 <Label>Date</Label>
                 <Input type="date" value={measurementForm.measurementDate} onChange={e => setMeasurementForm(f => ({ ...f, measurementDate: e.target.value }))} data-testid="input-measurement-date" />
               </div>
+
+              <div className="space-y-1.5">
+                <Label className="flex items-center gap-1.5">
+                  <Scale className="h-3.5 w-3.5" />Weight (kg)
+                </Label>
+                <Input
+                  type="number" step={0.1} min={0}
+                  placeholder="Required"
+                  value={measurementForm.weightKg}
+                  onChange={e => setMeasurementForm(f => ({ ...f, weightKg: e.target.value }))}
+                  data-testid="input-weightKg"
+                />
+              </div>
+
               <div className="grid grid-cols-2 gap-4">
                 {[
-                  { key: "weightKg", label: "Weight (kg)", icon: Scale },
-                  { key: "bodyFatPercentage", label: "Body Fat %", icon: Ruler },
-                  { key: "chestCm", label: "Chest (cm)", icon: Ruler },
-                  { key: "waistCm", label: "Waist (cm)", icon: Ruler },
-                  { key: "hipsCm", label: "Hips (cm)", icon: Ruler },
-                  { key: "armsCm", label: "Arms (cm)", icon: Ruler },
-                  { key: "thighsCm", label: "Thighs (cm)", icon: Ruler },
+                  { key: "bodyFatPercentage", label: "Body Fat %", icon: "%" },
+                  { key: "chestCm", label: "Chest (cm)", icon: "chest" },
+                  { key: "waistCm", label: "Waist (cm)", icon: "waist" },
+                  { key: "hipsCm", label: "Hips (cm)", icon: "hips" },
+                  { key: "armsCm", label: "Arms (cm)", icon: "arms" },
+                  { key: "thighsCm", label: "Thighs (cm)", icon: "thighs" },
                 ].map(field => (
                   <div key={field.key} className="space-y-1.5">
-                    <Label className="flex items-center gap-1.5">
-                      <field.icon className="h-3.5 w-3.5" />{field.label}
+                    <Label className="flex items-center gap-1.5 text-muted-foreground">
+                      <Ruler className="h-3.5 w-3.5" />{field.label}
+                      <span className="text-[10px]">(optional)</span>
                     </Label>
                     <Input
                       type="number" step={0.1} min={0}
@@ -147,7 +179,7 @@ export default function TrackingPage() {
                   </div>
                 ))}
               </div>
-              <Button onClick={() => measurementMutation.mutate()} disabled={measurementMutation.isPending} className="w-full" data-testid="button-save-measurement">
+              <Button onClick={() => measurementMutation.mutate()} disabled={measurementMutation.isPending || !measurementForm.weightKg} className="w-full" data-testid="button-save-measurement">
                 {measurementMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Save Measurement"}
               </Button>
             </CardContent>
@@ -167,12 +199,22 @@ export default function TrackingPage() {
                     <XAxis dataKey="date" tick={{ fontSize: 12 }} className="text-muted-foreground" />
                     <YAxis domain={["auto", "auto"]} tick={{ fontSize: 12 }} className="text-muted-foreground" />
                     <Tooltip />
-                    <Line type="monotone" dataKey="weight" stroke="hsl(217, 91%, 35%)" strokeWidth={2} dot={{ r: 3 }} />
+                    <Line type="monotone" dataKey="weight" stroke="hsl(4, 78%, 56%)" strokeWidth={2} dot={{ r: 4, fill: "hsl(4, 78%, 56%)" }} activeDot={{ r: 6 }} />
                   </LineChart>
                 </ResponsiveContainer>
               ) : (
-                <div className="flex items-center justify-center h-[200px] text-sm text-muted-foreground">
-                  Log at least 2 measurements to see your progress chart
+                <div className="text-center py-8">
+                  <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center mx-auto mb-3">
+                    <TrendingUp className="h-5 w-5 text-primary" />
+                  </div>
+                  <p className="text-sm font-medium mb-1">Track your transformation</p>
+                  <p className="text-xs text-muted-foreground mb-4">Log at least 2 weight measurements to see your progress chart</p>
+                  <Button size="sm" variant="outline" onClick={() => {
+                    const tab = document.querySelector('[data-testid="tab-measurements"]') as HTMLButtonElement;
+                    tab?.click();
+                  }} data-testid="button-start-measuring">
+                    Start First Measurement
+                  </Button>
                 </div>
               )}
             </CardContent>
@@ -187,15 +229,25 @@ export default function TrackingPage() {
               </CardHeader>
               <CardContent>
                 <div className="space-y-2">
-                  {measurements.slice(0, 10).map((m: any) => (
-                    <div key={m.id} className="flex items-center justify-between py-2 border-b last:border-0 text-sm">
-                      <span className="text-muted-foreground">{format(new Date(m.measurementDate), "MMM d, yyyy")}</span>
-                      <div className="flex items-center gap-3">
-                        {m.weightKg && <span>{parseFloat(m.weightKg)} kg</span>}
-                        {m.bodyFatPercentage && <span>{parseFloat(m.bodyFatPercentage)}%</span>}
+                  {measurements.slice(0, 10).map((m: any, idx: number) => {
+                    const prevWeight = idx < measurements.length - 1 && measurements[idx + 1]?.weightKg ? parseFloat(measurements[idx + 1].weightKg) : null;
+                    const curWeight = m.weightKg ? parseFloat(m.weightKg) : null;
+                    const weightDiff = curWeight && prevWeight ? curWeight - prevWeight : null;
+                    return (
+                      <div key={m.id} className="flex items-center justify-between py-2 border-b last:border-0 text-sm">
+                        <span className="text-muted-foreground">{format(new Date(m.measurementDate), "MMM d, yyyy")}</span>
+                        <div className="flex items-center gap-3">
+                          {curWeight && <span className="font-medium">{curWeight} kg</span>}
+                          {weightDiff !== null && (
+                            <span className={`text-xs ${weightDiff > 0 ? "text-red-500" : weightDiff < 0 ? "text-green-500" : "text-muted-foreground"}`}>
+                              {weightDiff > 0 ? "+" : ""}{weightDiff.toFixed(1)}
+                            </span>
+                          )}
+                          {m.bodyFatPercentage && <span className="text-muted-foreground">{parseFloat(m.bodyFatPercentage)}%</span>}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </CardContent>
             </Card>
