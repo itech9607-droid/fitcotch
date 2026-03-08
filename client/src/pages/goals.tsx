@@ -161,10 +161,10 @@ export default function GoalsPage() {
               <SelectTrigger data-testid="select-activity-level"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="sedentary">Sedentary (little/no exercise)</SelectItem>
-                <SelectItem value="light">Light (1-3 days/week)</SelectItem>
-                <SelectItem value="moderate">Moderate (3-5 days/week)</SelectItem>
-                <SelectItem value="active">Active (6-7 days/week)</SelectItem>
-                <SelectItem value="very_active">Very Active (2x/day)</SelectItem>
+                <SelectItem value="light">Lightly Active (1-3 days/week)</SelectItem>
+                <SelectItem value="moderate">Moderately Active (3-5 days/week)</SelectItem>
+                <SelectItem value="active">Very Active (6-7 days/week)</SelectItem>
+                <SelectItem value="very_active">Extra Active (2x/day)</SelectItem>
               </SelectContent>
             </Select>
           </div>

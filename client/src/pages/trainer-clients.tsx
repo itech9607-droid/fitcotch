@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Users, Plus, ChevronRight, Loader2, UserPlus } from "lucide-react";
 
 export default function TrainerClientsPage() {
@@ -28,19 +28,24 @@ export default function TrainerClientsPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/trainer/clients"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
       toast({ title: "Client connected!" });
       setConnectEmail("");
       setDialogOpen(false);
     },
     onError: (err: any) => {
-      const msg = err.message?.includes("404") ? "Client not found" :
-                  err.message?.includes("400") ? "Maximum 10 clients allowed" : "Failed to connect";
+      const rawMessage = err.message || "";
+      const msg = rawMessage.includes("Client already connected") ? "Client already connected" :
+                  rawMessage.includes("Maximum 10 clients allowed") ? "Maximum 10 clients allowed" :
+                  rawMessage.includes("404") ? "Client not found" :
+                  "Failed to connect";
       toast({ title: msg, variant: "destructive" });
     },
   });
 
   const activeClients = (clients || []).filter(c => c.status === "active");
   const pendingClients = (clients || []).filter(c => c.status === "pending");
+  const limitReached = activeClients.length >= 10;
 
   if (isLoading) {
     return (
@@ -57,19 +62,26 @@ export default function TrainerClientsPage() {
         <div>
           <h1 className="text-2xl font-bold" data-testid="text-clients-title">My Clients</h1>
           <p className="text-sm text-muted-foreground">{activeClients.length}/10 active clients</p>
+          {limitReached && (
+            <p className="text-xs text-destructive mt-1" data-testid="text-client-limit-reached">
+              Client limit reached. Remove an existing client to add a new one.
+            </p>
+          )}
         </div>
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
           <DialogTrigger asChild>
-            <Button size="sm" className="gap-1.5" disabled={activeClients.length >= 10} data-testid="button-add-client">
+            <Button size="sm" className="gap-1.5" disabled={limitReached} data-testid="button-add-client">
               <UserPlus className="h-4 w-4" />Add Client
             </Button>
           </DialogTrigger>
           <DialogContent>
             <DialogHeader>
               <DialogTitle>Connect with Client</DialogTitle>
+              <DialogDescription>
+                Enter the client's email address to send a connection request.
+              </DialogDescription>
             </DialogHeader>
             <div className="space-y-4">
-              <p className="text-sm text-muted-foreground">Enter the client's email address to send a connection request.</p>
               <Input
                 placeholder="client@example.com"
                 value={connectEmail}
@@ -117,17 +129,40 @@ export default function TrainerClientsPage() {
             return (
               <Link key={tc.id} href={`/trainer/clients/${tc.clientId}/overview`}>
                 <Card className="hover-elevate cursor-pointer">
-                  <CardContent className="p-4 flex items-center gap-4">
-                    <Avatar className="h-10 w-10">
+                  <CardContent className="p-4 flex items-start gap-4">
+                    <Avatar className="h-10 w-10 mt-0.5">
                       <AvatarFallback className="bg-primary text-primary-foreground text-sm">{initials}</AvatarFallback>
                     </Avatar>
-                    <div className="flex-1 min-w-0">
-                      <p className="font-medium truncate" data-testid={`text-client-${tc.clientId}`}>
-                        {tc.client?.fullName || tc.client?.email}
-                      </p>
-                      <p className="text-xs text-muted-foreground">{tc.client?.email}</p>
+                    <div className="flex-1 min-w-0 space-y-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="font-medium truncate" data-testid={`text-client-${tc.clientId}`}>
+                            {tc.client?.fullName || tc.client?.email}
+                          </p>
+                          <p className="text-xs text-muted-foreground truncate">{tc.client?.email}</p>
+                        </div>
+                        <Badge variant="secondary" className="capitalize shrink-0" data-testid={`badge-client-goal-${tc.clientId}`}>
+                          {tc.goal || "Not set"}
+                        </Badge>
+                      </div>
+                      <div className="grid grid-cols-3 gap-3 text-sm">
+                        <div>
+                          <p className="text-[11px] text-muted-foreground">Weight</p>
+                          <p className="font-semibold" data-testid={`text-client-weight-${tc.clientId}`}>
+                            {tc.currentWeight ? `${tc.currentWeight} kg` : "N/A"}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-[11px] text-muted-foreground">Workouts</p>
+                          <p className="font-semibold" data-testid={`text-client-workouts-${tc.clientId}`}>{tc.weeklyWorkouts || 0}</p>
+                        </div>
+                        <div>
+                          <p className="text-[11px] text-muted-foreground">Avg cals</p>
+                          <p className="font-semibold" data-testid={`text-client-calories-${tc.clientId}`}>{tc.avgCalories || 0}</p>
+                        </div>
+                      </div>
                     </div>
-                    <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
+                    <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0 mt-1" />
                   </CardContent>
                 </Card>
               </Link>

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth";
@@ -34,6 +34,17 @@ export default function TrackingPage() {
   const { data: todayActivity } = useQuery<any>({
     queryKey: ["/api/activity", today],
   });
+
+  useEffect(() => {
+    if (!todayActivity) return;
+    setActivityForm({
+      logDate: todayActivity.logDate || today,
+      steps: todayActivity.steps || 0,
+      activeMinutes: todayActivity.activeMinutes || 0,
+      waterMl: todayActivity.waterMl || 0,
+      sleepHours: Number(todayActivity.sleepHours || 0),
+    });
+  }, [todayActivity, today]);
 
   const activityMutation = useMutation({
     mutationFn: async () => {

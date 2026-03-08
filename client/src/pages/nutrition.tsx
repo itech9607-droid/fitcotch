@@ -50,8 +50,12 @@ export default function NutritionPage() {
   const { data: goals } = useQuery<any[]>({
     queryKey: ["/api/goals"],
   });
+  const { data: plans } = useQuery<any[]>({
+    queryKey: ["/api/nutrition/plans"],
+  });
 
   const goal = goals?.[0];
+  const activePlan = plans?.find((plan) => plan.isActive) || plans?.[0];
   const isLoading = summaryLoading || logsLoading;
 
   const caloriesConsumed = summary?.totalCalories || 0;
@@ -123,6 +127,44 @@ export default function NutritionPage() {
           </div>
         </CardContent>
       </Card>
+
+      {activePlan && (
+        <Card>
+          <CardHeader className="pb-2 flex flex-row items-center justify-between gap-2">
+            <CardTitle className="text-base">Active Nutrition Plan</CardTitle>
+            <Link href={`/nutrition/plan/${activePlan.id}`}>
+              <Button variant="outline" size="sm" data-testid="link-nutrition-plan-detail">View Plan</Button>
+            </Link>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <div>
+                <p className="font-medium" data-testid="text-active-nutrition-plan-name">{activePlan.planName || "Nutrition Plan"}</p>
+                <p className="text-xs text-muted-foreground">Daily targets and meal templates assigned by your coach</p>
+              </div>
+              <Badge>{activePlan.isActive ? "Active" : "Inactive"}</Badge>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+              <div>
+                <p className="text-muted-foreground">Calories</p>
+                <p className="font-semibold">{activePlan.dailyCalories || 0}</p>
+              </div>
+              <div>
+                <p className="text-muted-foreground">Protein</p>
+                <p className="font-semibold">{activePlan.dailyProtein || 0}g</p>
+              </div>
+              <div>
+                <p className="text-muted-foreground">Carbs</p>
+                <p className="font-semibold">{activePlan.dailyCarbs || 0}g</p>
+              </div>
+              <div>
+                <p className="text-muted-foreground">Fats</p>
+                <p className="font-semibold">{activePlan.dailyFats || 0}g</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader className="pb-2">

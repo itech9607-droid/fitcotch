@@ -18,8 +18,8 @@ export default function ExerciseLibraryPage() {
     queryKey: ["/api/exercises/library"],
   });
 
-  const categories = [...new Set((exercises || []).map((e: any) => e.category).filter(Boolean))];
-  const muscles = [...new Set((exercises || []).flatMap((e: any) => e.primaryMuscles || []).filter(Boolean))];
+  const categories = Array.from(new Set((exercises || []).map((e: any) => e.category).filter(Boolean)));
+  const muscles = Array.from(new Set((exercises || []).flatMap((e: any) => e.primaryMuscles || []).filter(Boolean)));
 
   const filtered = (exercises || []).filter(ex => {
     if (search && !ex.name?.toLowerCase().includes(search.toLowerCase())) return false;

@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useToast } from "@/hooks/use-toast";
 import {
   Dumbbell, Target, Flame, ArrowRight, ArrowLeft, Check, Sparkles,
   Scale, Ruler, Activity
@@ -23,6 +24,43 @@ interface OnboardingData {
   activityLevel: string;
 }
 
+const ACTIVITY_MULTIPLIERS: Record<string, number> = {
+  sedentary: 1.2,
+  light: 1.375,
+  moderate: 1.55,
+  active: 1.725,
+  very_active: 1.9,
+};
+
+function calculateTDEE(weight: number, height: number, age: number, gender: string, activity: string): number {
+  const bmr = gender === "female"
+    ? (10 * weight) + (6.25 * height) - (5 * age) - 161
+    : (10 * weight) + (6.25 * height) - (5 * age) + 5;
+
+  return Math.round(bmr * (ACTIVITY_MULTIPLIERS[activity] || 1.55));
+}
+
+function calculateMacros(tdee: number, weight: number, goalType: string) {
+  let calories = tdee;
+  let proteinPerKg = 1.6;
+
+  if (goalType === "weight_loss") {
+    calories = tdee - 500;
+  } else if (goalType === "muscle_gain") {
+    calories = tdee + 400;
+    proteinPerKg = 2.0;
+  }
+
+  const protein = Math.round(weight * proteinPerKg);
+  const fatCalories = calories * 0.275;
+  const fats = Math.round(fatCalories / 9);
+  const proteinCalories = protein * 4;
+  const carbCalories = calories - proteinCalories - fatCalories;
+  const carbs = Math.round(carbCalories / 4);
+
+  return { calories: Math.round(calories), protein, carbs, fats };
+}
+
 const STEPS = [
   { title: "Welcome", icon: Sparkles },
   { title: "Your Goal", icon: Target },
@@ -31,9 +69,21 @@ const STEPS = [
   { title: "All Set", icon: Check },
 ];
 
+const getActivityLevelLabel = (level: string): string => {
+  const labels: Record<string, string> = {
+    sedentary: "Sedentary",
+    light: "Lightly Active",
+    moderate: "Moderately Active",
+    active: "Very Active",
+    very_active: "Extra Active",
+  };
+  return labels[level] || level;
+};
+
 export default function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
   const { user, refreshUser } = useAuth();
   const [, setLocation] = useLocation();
+  const { toast } = useToast();
   const [step, setStep] = useState(0);
   const [data, setData] = useState<OnboardingData>({
     goalType: "",
@@ -57,14 +107,27 @@ export default function OnboardingWizard({ onComplete }: { onComplete: () => voi
 
   const createGoal = useMutation({
     mutationFn: async () => {
+      const weight = Number(data.currentWeight);
+      const height = Number(data.heightCm);
+      const age = Number(data.age);
+      const gender = data.gender || "male";
+      const activityLevel = data.activityLevel || "moderate";
+      const goalType = data.goalType || "maintenance";
+      const tdee = calculateTDEE(weight, height, age, gender, activityLevel);
+      const macros = calculateMacros(tdee, weight, goalType);
+
       await apiRequest("POST", "/api/goals", {
-        goalType: data.goalType || "maintain",
+        goalType,
         targetWeight: data.targetWeight ? Number(data.targetWeight) : null,
-        currentWeight: data.currentWeight ? Number(data.currentWeight) : null,
-        heightCm: data.heightCm ? Number(data.heightCm) : null,
-        age: data.age ? Number(data.age) : null,
-        gender: data.gender || "male",
-        activityLevel: data.activityLevel || "moderate",
+        currentWeight: weight || null,
+        heightCm: height || null,
+        age: age || null,
+        gender,
+        activityLevel,
+        targetCalories: macros.calories,
+        targetProtein: macros.protein,
+        targetCarbs: macros.carbs,
+        targetFats: macros.fats,
       });
     },
   });
@@ -74,13 +137,17 @@ export default function OnboardingWizard({ onComplete }: { onComplete: () => voi
       await updateProfile.mutateAsync();
       await createGoal.mutateAsync();
       queryClient.invalidateQueries({ queryKey: ["/api/goals"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
       await refreshUser();
       localStorage.setItem(`fitcoach_onboarded_${user?.id}`, "true");
       onComplete();
       setLocation("/dashboard");
     } catch {
-      localStorage.setItem(`fitcoach_onboarded_${user?.id}`, "true");
-      onComplete();
+      toast({
+        title: "Couldn't finish onboarding",
+        description: "Please review your details and try again.",
+        variant: "destructive",
+      });
     }
   };
 
@@ -151,9 +218,9 @@ export default function OnboardingWizard({ onComplete }: { onComplete: () => voi
             </div>
             <div className="space-y-2">
               {[
-                { value: "lose", label: "Lose Weight", desc: "Calorie deficit for fat loss", Icon: Flame },
-                { value: "gain", label: "Build Muscle", desc: "Calorie surplus for muscle growth", Icon: Dumbbell },
-                { value: "maintain", label: "Stay Fit", desc: "Maintain current weight", Icon: Scale },
+                { value: "weight_loss", label: "Lose Weight", desc: "Calorie deficit for fat loss", Icon: Flame },
+                { value: "muscle_gain", label: "Build Muscle", desc: "Calorie surplus for muscle growth", Icon: Dumbbell },
+                { value: "maintenance", label: "Stay Fit", desc: "Maintain current weight", Icon: Scale },
               ].map((option) => (
                 <Card
                   key={option.value}
@@ -282,7 +349,7 @@ export default function OnboardingWizard({ onComplete }: { onComplete: () => voi
                 { value: "light", label: "Lightly Active", desc: "Light exercise 1-3 days/week" },
                 { value: "moderate", label: "Moderately Active", desc: "Moderate exercise 3-5 days/week" },
                 { value: "active", label: "Very Active", desc: "Hard exercise 6-7 days/week" },
-                { value: "extra_active", label: "Extra Active", desc: "Very hard exercise, physical job" },
+                { value: "very_active", label: "Extra Active", desc: "Very hard exercise, physical job" },
               ].map((option) => (
                 <Card
                   key={option.value}
@@ -323,7 +390,7 @@ export default function OnboardingWizard({ onComplete }: { onComplete: () => voi
                 <CardContent className="p-3 text-center">
                   <Flame className="h-5 w-5 text-orange-500 mx-auto mb-1" />
                   <p className="text-xs text-muted-foreground">Goal</p>
-                  <p className="text-sm font-semibold capitalize">{data.goalType || "Maintain"}</p>
+                  <p className="text-sm font-semibold capitalize">{data.goalType.replace("_", " ") || "maintenance"}</p>
                 </CardContent>
               </Card>
               <Card>
@@ -337,7 +404,7 @@ export default function OnboardingWizard({ onComplete }: { onComplete: () => voi
                 <CardContent className="p-3 text-center">
                   <Activity className="h-5 w-5 text-green-500 mx-auto mb-1" />
                   <p className="text-xs text-muted-foreground">Activity</p>
-                  <p className="text-sm font-semibold capitalize">{data.activityLevel?.replace("_", " ") || "Moderate"}</p>
+                  <p className="text-sm font-semibold">{getActivityLevelLabel(data.activityLevel || "moderate")}</p>
                 </CardContent>
               </Card>
             </div>

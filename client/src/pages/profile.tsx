@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -39,6 +40,7 @@ export default function ProfilePage() {
   const goal = goals?.[0];
   const currentWeight = latestMeasurement?.weightKg ? parseFloat(latestMeasurement.weightKg) : null;
   const targetWeight = goal?.targetWeight ? parseFloat(goal.targetWeight) : null;
+  const accountRoleLabel = user?.userType === "trainer" ? "Trainer" : "Client";
 
   useEffect(() => {
     if (user) {
@@ -108,6 +110,13 @@ export default function ProfilePage() {
             <div>
               <CardTitle className="text-base">{user?.fullName}</CardTitle>
               <CardDescription>{user?.email}</CardDescription>
+              {user?.userType && (
+                <div className="mt-2">
+                  <Badge variant="secondary" className="text-[11px]" data-testid="badge-profile-role">
+                    Role: {accountRoleLabel}
+                  </Badge>
+                </div>
+              )}
             </div>
           </div>
         </CardHeader>

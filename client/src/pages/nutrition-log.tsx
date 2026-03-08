@@ -27,6 +27,14 @@ interface FoodProduct {
   fats: number;
 }
 
+interface NutritionBaseline {
+  portionSize: string;
+  calories: number;
+  protein: number;
+  carbs: number;
+  fats: number;
+}
+
 const QUICK_FOODS = [
   { name: "Grilled Chicken Breast", portion: "150g", calories: 248, protein: 46, carbs: 0, fats: 5 },
   { name: "Brown Rice", portion: "1 cup (195g)", calories: 216, protein: 5, carbs: 45, fats: 2 },
@@ -50,6 +58,23 @@ function BarcodeScanner({ onResult, onClose }: { onResult: (code: string) => voi
   useEffect(() => {
     let html5QrCode: any = null;
     let mounted = true;
+    let stoppingPromise: Promise<unknown> | null = null;
+    let scannerRunning = false;
+
+    const stopScanner = async () => {
+      if (!scannerRef.current || !scannerRunning) return;
+      if (!stoppingPromise) {
+        stoppingPromise = scannerRef.current
+          .stop()
+          .catch(() => {})
+          .finally(() => {
+            scannerRunning = false;
+            stoppingPromise = null;
+            scannerRef.current = null;
+          });
+      }
+      await stoppingPromise;
+    };
 
     async function startScanner() {
       try {
@@ -66,11 +91,11 @@ function BarcodeScanner({ onResult, onClose }: { onResult: (code: string) => voi
             aspectRatio: 1.5,
           },
           (decodedText: string) => {
-            html5QrCode.stop().catch(() => {});
-            onResult(decodedText);
+            stopScanner().finally(() => onResult(decodedText));
           },
           () => {}
         );
+        scannerRunning = true;
       } catch (err: any) {
         if (mounted) {
           setError(err?.message || "Camera access denied. Please allow camera permissions.");
@@ -82,9 +107,7 @@ function BarcodeScanner({ onResult, onClose }: { onResult: (code: string) => voi
 
     return () => {
       mounted = false;
-      if (scannerRef.current) {
-        scannerRef.current.stop().catch(() => {});
-      }
+      void stopScanner();
     };
   }, [onResult]);
 
@@ -236,6 +259,7 @@ export default function NutritionLogPage() {
   const today = format(new Date(), "yyyy-MM-dd");
 
   const [activeMode, setActiveMode] = useState<"default" | "search" | "scanner">("default");
+  const [nutritionBaseline, setNutritionBaseline] = useState<NutritionBaseline | null>(null);
   const [form, setForm] = useState({
     logDate: today,
     mealType: "lunch" as "breakfast" | "lunch" | "dinner" | "snack",
@@ -262,6 +286,12 @@ export default function NutritionLogPage() {
   const goal = goals?.[0];
   const calorieTarget = goal?.targetCalories || 2000;
   const currentCalories = todaySummary?.totalCalories || 0;
+  const formIsValid =
+    !!form.foodName.trim() &&
+    form.calories >= 0 && form.calories <= 10000 &&
+    form.protein >= 0 && form.protein <= 1000 &&
+    form.carbs >= 0 && form.carbs <= 1000 &&
+    form.fats >= 0 && form.fats <= 1000;
 
   const mutation = useMutation({
     mutationFn: async () => {
@@ -291,21 +321,63 @@ export default function NutritionLogPage() {
     },
   });
 
+  const parsePortionValue = useCallback((value: string) => {
+    const normalized = value.trim().toLowerCase();
+    const match = normalized.match(/(\d+(?:\.\d+)?)/);
+    if (!match) return null;
+    return Number(match[1]);
+  }, []);
+
+  const recalculateFromBaseline = useCallback((nextPortion: string) => {
+    if (!nutritionBaseline) return;
+    const baselineValue = parsePortionValue(nutritionBaseline.portionSize);
+    const nextValue = parsePortionValue(nextPortion);
+
+    if (!baselineValue || !nextValue || baselineValue <= 0 || nextValue <= 0) {
+      setForm((current) => ({
+        ...current,
+        portionSize: nextPortion,
+      }));
+      return;
+    }
+
+    const ratio = nextValue / baselineValue;
+    setForm((current) => ({
+      ...current,
+      portionSize: nextPortion,
+      calories: Math.round(nutritionBaseline.calories * ratio),
+      protein: Math.round(nutritionBaseline.protein * ratio),
+      carbs: Math.round(nutritionBaseline.carbs * ratio),
+      fats: Math.round(nutritionBaseline.fats * ratio),
+    }));
+  }, [nutritionBaseline, parsePortionValue]);
+
   const applyProduct = (product: FoodProduct) => {
-    setForm(f => ({
-      ...f,
-      foodName: product.brand ? `${product.name} (${product.brand})` : product.name,
+    const baseline = {
       portionSize: product.servingSize || "100g",
       calories: Math.round(product.calories),
       protein: Math.round(product.protein),
       carbs: Math.round(product.carbs),
       fats: Math.round(product.fats),
+    };
+    setNutritionBaseline(baseline);
+    setForm(f => ({
+      ...f,
+      foodName: product.brand ? `${product.name} (${product.brand})` : product.name,
+      ...baseline,
     }));
     setActiveMode("default");
     toast({ title: "Food selected", description: product.name });
   };
 
   const applyQuickFood = (food: typeof QUICK_FOODS[0]) => {
+    setNutritionBaseline({
+      portionSize: food.portion,
+      calories: food.calories,
+      protein: food.protein,
+      carbs: food.carbs,
+      fats: food.fats,
+    });
     setForm(f => ({
       ...f,
       foodName: food.name,
@@ -318,6 +390,13 @@ export default function NutritionLogPage() {
   };
 
   const applyRecentMeal = (log: any) => {
+    setNutritionBaseline({
+      portionSize: log.portionSize || "",
+      calories: log.calories || 0,
+      protein: log.protein || 0,
+      carbs: log.carbs || 0,
+      fats: log.fats || 0,
+    });
     setForm(f => ({
       ...f,
       foodName: log.foodName || "",
@@ -474,25 +553,37 @@ export default function NutritionLogPage() {
 
           <div className="space-y-1.5">
             <Label>Portion Size</Label>
-            <Input placeholder="e.g., 200g, 1 cup" value={form.portionSize} onChange={e => setForm(f => ({ ...f, portionSize: e.target.value }))} data-testid="input-portion-size" />
+              <Input
+                placeholder="e.g., 200g, 1 cup"
+                value={form.portionSize}
+              onChange={e => {
+                const nextPortion = e.target.value;
+                if (nutritionBaseline) {
+                  recalculateFromBaseline(nextPortion);
+                  return;
+                }
+                setForm(f => ({ ...f, portionSize: nextPortion }));
+              }}
+              data-testid="input-portion-size"
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <Label>Calories (kcal)</Label>
-              <Input type="number" min={0} value={form.calories} onChange={e => setForm(f => ({ ...f, calories: Number(e.target.value) }))} data-testid="input-calories" />
+              <Input type="number" min={0} max={10000} value={form.calories} onChange={e => setForm(f => ({ ...f, calories: Number(e.target.value) }))} data-testid="input-calories" />
             </div>
             <div className="space-y-1.5">
               <Label>Protein (g)</Label>
-              <Input type="number" min={0} value={form.protein} onChange={e => setForm(f => ({ ...f, protein: Number(e.target.value) }))} data-testid="input-protein" />
+              <Input type="number" min={0} max={1000} value={form.protein} onChange={e => setForm(f => ({ ...f, protein: Number(e.target.value) }))} data-testid="input-protein" />
             </div>
             <div className="space-y-1.5">
               <Label>Carbs (g)</Label>
-              <Input type="number" min={0} value={form.carbs} onChange={e => setForm(f => ({ ...f, carbs: Number(e.target.value) }))} data-testid="input-carbs" />
+              <Input type="number" min={0} max={1000} value={form.carbs} onChange={e => setForm(f => ({ ...f, carbs: Number(e.target.value) }))} data-testid="input-carbs" />
             </div>
             <div className="space-y-1.5">
               <Label>Fats (g)</Label>
-              <Input type="number" min={0} value={form.fats} onChange={e => setForm(f => ({ ...f, fats: Number(e.target.value) }))} data-testid="input-fats" />
+              <Input type="number" min={0} max={1000} value={form.fats} onChange={e => setForm(f => ({ ...f, fats: Number(e.target.value) }))} data-testid="input-fats" />
             </div>
           </div>
 
@@ -509,7 +600,7 @@ export default function NutritionLogPage() {
 
           <Button
             onClick={() => mutation.mutate()}
-            disabled={!form.foodName || mutation.isPending}
+            disabled={!formIsValid || mutation.isPending}
             className="w-full"
             data-testid="button-save-meal"
           >

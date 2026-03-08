@@ -19,6 +19,8 @@ import WorkoutPlanDetailPage from "@/pages/workout-plan-detail";
 import ExerciseLibraryPage from "@/pages/exercise-library";
 import NutritionPage from "@/pages/nutrition";
 import NutritionLogPage from "@/pages/nutrition-log";
+import NutritionPlanCreatePage from "@/pages/nutrition-plan-create";
+import NutritionPlanDetailPage from "@/pages/nutrition-plan-detail";
 import TrackingPage from "@/pages/tracking";
 import ReportsPage from "@/pages/reports";
 import ProfilePage from "@/pages/profile";
@@ -32,13 +34,19 @@ import OnboardingWizard from "@/components/onboarding-wizard";
 import FloatingActionButton from "@/components/floating-action-button";
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
+import AppErrorBoundary from "@/components/app-error-boundary";
 
 function AuthenticatedRoutes() {
   const { user } = useAuth();
+  const [location] = useLocation();
   const [showOnboarding, setShowOnboarding] = useState(() => {
     if (!user) return false;
     return !localStorage.getItem(`fitcoach_onboarded_${user.id}`);
   });
+
+  if (user?.userType !== "trainer" && location.startsWith("/trainer")) {
+    return <Redirect to="/dashboard" />;
+  }
 
   return (
     <>
@@ -50,12 +58,16 @@ function AuthenticatedRoutes() {
         <Route path="/dashboard" component={DashboardPage} />
         <Route path="/workouts" component={WorkoutsPage} />
         <Route path="/workouts/create" component={WorkoutCreatePage} />
+        <Route path="/workouts/plan/:id/edit" component={WorkoutCreatePage} />
         <Route path="/workouts/log" component={WorkoutLogPage} />
         <Route path="/workouts/history" component={WorkoutHistoryPage} />
         <Route path="/workouts/plan/:id" component={WorkoutPlanDetailPage} />
         <Route path="/workouts/exercises" component={ExerciseLibraryPage} />
         <Route path="/nutrition" component={NutritionPage} />
         <Route path="/nutrition/log" component={NutritionLogPage} />
+        <Route path="/nutrition/plan/create" component={NutritionPlanCreatePage} />
+        <Route path="/nutrition/plan/:id/edit" component={NutritionPlanCreatePage} />
+        <Route path="/nutrition/plan/:id" component={NutritionPlanDetailPage} />
         <Route path="/tracking" component={TrackingPage} />
         <Route path="/reports" component={ReportsPage} />
         <Route path="/profile" component={ProfilePage} />
@@ -115,8 +127,10 @@ function App() {
       <ThemeProvider>
         <TooltipProvider>
           <AuthProvider>
-            <Toaster />
-            <Router />
+            <AppErrorBoundary>
+              <Toaster />
+              <Router />
+            </AppErrorBoundary>
           </AuthProvider>
         </TooltipProvider>
       </ThemeProvider>

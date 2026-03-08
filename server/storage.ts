@@ -1,5 +1,5 @@
 import { db } from "./db";
-import { eq, and, desc, sql, gte, lte, asc } from "drizzle-orm";
+import { eq, and, desc, sql, gte, lte, asc, isNotNull, inArray } from "drizzle-orm";
 import {
   users, userGoals, trainerClients, customExercises,
   workoutPlans, workoutDays, workoutExercises, workoutLogs, exerciseLogs,
@@ -33,15 +33,20 @@ export interface IStorage {
   getTrainerClients(trainerId: number): Promise<any[]>;
   getClientTrainer(clientId: number): Promise<TrainerClient | undefined>;
   connectTrainerClient(trainerId: number, clientId: number): Promise<TrainerClient>;
+  disconnectTrainerClient(trainerId: number, clientId: number): Promise<void>;
   getTrainerClientCount(trainerId: number): Promise<number>;
+  isTrainerLinkedToClient(trainerId: number, clientId: number): Promise<boolean>;
 
   getCustomExercises(trainerId: number): Promise<CustomExercise[]>;
   createCustomExercise(exercise: any): Promise<CustomExercise>;
-  deleteCustomExercise(id: number): Promise<void>;
+  updateCustomExercise(id: number, trainerId: number, exercise: any): Promise<CustomExercise | undefined>;
+  deleteCustomExercise(id: number, trainerId: number): Promise<void>;
 
-  getWorkoutPlans(userId: number): Promise<WorkoutPlan[]>;
+  getWorkoutPlans(userId: number, userType: "trainer" | "client"): Promise<WorkoutPlan[]>;
   getWorkoutPlanById(id: number): Promise<any>;
   createWorkoutPlan(plan: any, days: any[]): Promise<WorkoutPlan>;
+  updateWorkoutPlan(id: number, trainerId: number, plan: any, days: any[]): Promise<WorkoutPlan | undefined>;
+  deleteWorkoutPlan(id: number, trainerId: number): Promise<void>;
 
   getWorkoutLogs(userId: number): Promise<any[]>;
   createWorkoutLog(log: any, exerciseLogs: any[]): Promise<WorkoutLog>;
@@ -49,6 +54,11 @@ export interface IStorage {
   getNutritionLogsByDate(userId: number, date: string): Promise<NutritionLog[]>;
   getNutritionSummaryByDate(userId: number, date: string): Promise<any>;
   createNutritionLog(log: any): Promise<NutritionLog>;
+  getNutritionPlans(userId: number, userType: "trainer" | "client"): Promise<NutritionPlan[]>;
+  getNutritionPlanById(id: number): Promise<any>;
+  createNutritionPlan(plan: any, meals: any[]): Promise<NutritionPlan>;
+  updateNutritionPlan(id: number, trainerId: number, plan: any, meals: any[]): Promise<NutritionPlan | undefined>;
+  deleteNutritionPlan(id: number, trainerId: number): Promise<void>;
 
   getBodyMeasurements(userId: number): Promise<BodyMeasurement[]>;
   getLatestMeasurement(userId: number): Promise<BodyMeasurement | undefined>;
@@ -64,10 +74,104 @@ export interface IStorage {
   getMonthlyReport(userId: number): Promise<any>;
   getProgressData(userId: number): Promise<any>;
 
+  getTrainerDashboard(trainerId: number): Promise<any>;
   getClientOverview(clientId: number): Promise<any>;
 }
 
 export class DatabaseStorage implements IStorage {
+  private async getClientSummaryMap(clientIds: number[]) {
+    if (clientIds.length === 0) {
+      return new Map<number, {
+        client: { id: number; email: string; fullName: string; age: number | null; gender: string | null } | null;
+        currentWeight: number | null;
+        weeklyWorkouts: number;
+        avgCalories: number;
+        goal: string;
+      }>();
+    }
+
+    const now = new Date();
+    const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const weekAgoStr = weekAgo.toISOString().split("T")[0];
+
+    const [clientRows, goalRows, measurementRows, workoutCountRows, nutritionRows] = await Promise.all([
+      db.select({
+        id: users.id,
+        email: users.email,
+        fullName: users.fullName,
+        age: users.age,
+        gender: users.gender,
+      }).from(users).where(inArray(users.id, clientIds)),
+      db.select({
+        userId: userGoals.userId,
+        goalType: userGoals.goalType,
+        createdAt: userGoals.createdAt,
+      }).from(userGoals).where(inArray(userGoals.userId, clientIds)).orderBy(desc(userGoals.createdAt)),
+      db.select({
+        userId: bodyMeasurements.userId,
+        weightKg: bodyMeasurements.weightKg,
+        measurementDate: bodyMeasurements.measurementDate,
+      }).from(bodyMeasurements)
+        .where(inArray(bodyMeasurements.userId, clientIds))
+        .orderBy(desc(bodyMeasurements.measurementDate)),
+      db.select({
+        userId: workoutLogs.userId,
+        count: sql<number>`count(*)`,
+      }).from(workoutLogs)
+        .where(and(inArray(workoutLogs.userId, clientIds), gte(workoutLogs.completedAt, weekAgo)))
+        .groupBy(workoutLogs.userId),
+      db.select({
+        userId: nutritionLogs.userId,
+        calories: nutritionLogs.calories,
+      }).from(nutritionLogs)
+        .where(and(inArray(nutritionLogs.userId, clientIds), gte(nutritionLogs.logDate, weekAgoStr))),
+    ]);
+
+    const latestGoalByUser = new Map<number, string>();
+    for (const row of goalRows) {
+      if (!latestGoalByUser.has(row.userId)) {
+        latestGoalByUser.set(row.userId, row.goalType.replace("_", " "));
+      }
+    }
+
+    const latestWeightByUser = new Map<number, number | null>();
+    for (const row of measurementRows) {
+      if (!latestWeightByUser.has(row.userId)) {
+        latestWeightByUser.set(row.userId, row.weightKg ? parseFloat(row.weightKg as string) : null);
+      }
+    }
+
+    const workoutCountByUser = new Map<number, number>();
+    for (const row of workoutCountRows) {
+      workoutCountByUser.set(row.userId, Number(row.count || 0));
+    }
+
+    const caloriesByUser = new Map<number, number>();
+    for (const row of nutritionRows) {
+      caloriesByUser.set(row.userId, (caloriesByUser.get(row.userId) || 0) + (row.calories || 0));
+    }
+
+    const summaryMap = new Map<number, {
+      client: { id: number; email: string; fullName: string | null; age: number | null; gender: string | null } | null;
+      currentWeight: number | null;
+      weeklyWorkouts: number;
+      avgCalories: number;
+      goal: string;
+    }>();
+
+    for (const client of clientRows) {
+      summaryMap.set(client.id, {
+        client,
+        currentWeight: latestWeightByUser.get(client.id) ?? null,
+        weeklyWorkouts: workoutCountByUser.get(client.id) || 0,
+        avgCalories: Math.round((caloriesByUser.get(client.id) || 0) / 7),
+        goal: latestGoalByUser.get(client.id) || "Not set",
+      });
+    }
+
+    return summaryMap;
+  }
+
   async getUserById(id: number): Promise<User | undefined> {
     const [user] = await db.select().from(users).where(eq(users.id, id)).limit(1);
     return user;
@@ -132,10 +236,18 @@ export class DatabaseStorage implements IStorage {
       .where(eq(trainerClients.trainerId, trainerId))
       .orderBy(desc(trainerClients.joinedAt));
 
+    const summaryMap = await this.getClientSummaryMap(results.map((tc) => tc.clientId));
     const enriched = [];
     for (const tc of results) {
-      const [client] = await db.select().from(users).where(eq(users.id, tc.clientId)).limit(1);
-      enriched.push({ ...tc, client: client ? { id: client.id, email: client.email, fullName: client.fullName, age: client.age, gender: client.gender } : null });
+      const summary = summaryMap.get(tc.clientId);
+      enriched.push({
+        ...tc,
+        client: summary?.client || null,
+        currentWeight: tc.status === "active" ? summary?.currentWeight ?? null : null,
+        weeklyWorkouts: tc.status === "active" ? summary?.weeklyWorkouts || 0 : 0,
+        avgCalories: tc.status === "active" ? summary?.avgCalories || 0 : 0,
+        goal: tc.status === "active" ? summary?.goal || "Not set" : "Not set",
+      });
     }
     return enriched;
   }
@@ -148,8 +260,34 @@ export class DatabaseStorage implements IStorage {
   }
 
   async connectTrainerClient(trainerId: number, clientId: number): Promise<TrainerClient> {
+    const [existing] = await db.select().from(trainerClients)
+      .where(and(eq(trainerClients.trainerId, trainerId), eq(trainerClients.clientId, clientId)))
+      .limit(1);
+
+    if (existing) {
+      if (existing.status === "active") {
+        const err = new Error("Client already connected") as Error & { code?: string };
+        err.code = "ALREADY_CONNECTED";
+        throw err;
+      }
+
+      const [reactivated] = await db.update(trainerClients)
+        .set({ status: "active", joinedAt: new Date() })
+        .where(eq(trainerClients.id, existing.id))
+        .returning();
+      return reactivated;
+    }
+
     const [tc] = await db.insert(trainerClients).values({ trainerId, clientId, status: "active" }).returning();
     return tc;
+  }
+
+  async disconnectTrainerClient(trainerId: number, clientId: number): Promise<void> {
+    await db.delete(trainerClients)
+      .where(and(
+        eq(trainerClients.trainerId, trainerId),
+        eq(trainerClients.clientId, clientId),
+      ));
   }
 
   async getTrainerClientCount(trainerId: number): Promise<number> {
@@ -157,6 +295,19 @@ export class DatabaseStorage implements IStorage {
       .from(trainerClients)
       .where(and(eq(trainerClients.trainerId, trainerId), eq(trainerClients.status, "active")));
     return Number(result[0]?.count || 0);
+  }
+
+  async isTrainerLinkedToClient(trainerId: number, clientId: number): Promise<boolean> {
+    const [tc] = await db.select({ id: trainerClients.id })
+      .from(trainerClients)
+      .where(and(
+        eq(trainerClients.trainerId, trainerId),
+        eq(trainerClients.clientId, clientId),
+        eq(trainerClients.status, "active"),
+      ))
+      .limit(1);
+
+    return Boolean(tc);
   }
 
   async getCustomExercises(trainerId: number): Promise<CustomExercise[]> {
@@ -168,13 +319,71 @@ export class DatabaseStorage implements IStorage {
     return result;
   }
 
-  async deleteCustomExercise(id: number): Promise<void> {
-    await db.delete(customExercises).where(eq(customExercises.id, id));
+  async updateCustomExercise(id: number, trainerId: number, exercise: any): Promise<CustomExercise | undefined> {
+    const [result] = await db.update(customExercises)
+      .set({
+        name: exercise.name,
+        description: exercise.description || null,
+        category: exercise.category,
+        muscleGroups: exercise.muscleGroups || null,
+        equipment: exercise.equipment || null,
+        imageUrl: exercise.imageUrl || null,
+        videoUrl: exercise.videoUrl || null,
+        instructions: exercise.instructions || null,
+      })
+      .where(and(eq(customExercises.id, id), eq(customExercises.trainerId, trainerId)))
+      .returning();
+
+    return result;
   }
 
-  async getWorkoutPlans(userId: number): Promise<WorkoutPlan[]> {
+  async deleteCustomExercise(id: number, trainerId: number): Promise<void> {
+    const exerciseId = String(id);
+    const linkedPlanExercises = await db.select({
+      id: workoutExercises.id,
+      workoutDayId: workoutExercises.workoutDayId,
+    })
+      .from(workoutExercises)
+      .innerJoin(workoutDays, eq(workoutExercises.workoutDayId, workoutDays.id))
+      .innerJoin(workoutPlans, eq(workoutDays.planId, workoutPlans.id))
+      .where(and(
+        eq(workoutPlans.creatorId, trainerId),
+        eq(workoutExercises.exerciseSource, "custom"),
+        eq(workoutExercises.exerciseId, exerciseId),
+      ));
+
+    if (linkedPlanExercises.length > 0) {
+      await db.delete(workoutExercises)
+        .where(inArray(workoutExercises.id, linkedPlanExercises.map((exercise) => exercise.id)));
+
+      const affectedDayIds = Array.from(new Set(linkedPlanExercises.map((exercise) => exercise.workoutDayId)));
+      for (const dayId of affectedDayIds) {
+        const remainingExercises = await db.select({
+          id: workoutExercises.id,
+        })
+          .from(workoutExercises)
+          .where(eq(workoutExercises.workoutDayId, dayId))
+          .orderBy(asc(workoutExercises.exerciseOrder), asc(workoutExercises.id));
+
+        for (let index = 0; index < remainingExercises.length; index++) {
+          await db.update(workoutExercises)
+            .set({ exerciseOrder: index + 1 })
+            .where(eq(workoutExercises.id, remainingExercises[index].id));
+        }
+      }
+    }
+
+    await db.delete(customExercises)
+      .where(and(eq(customExercises.id, id), eq(customExercises.trainerId, trainerId)));
+  }
+
+  async getWorkoutPlans(userId: number, userType: "trainer" | "client"): Promise<WorkoutPlan[]> {
+    const whereClause = userType === "trainer"
+      ? eq(workoutPlans.creatorId, userId)
+      : eq(workoutPlans.clientId, userId);
+
     return db.select().from(workoutPlans)
-      .where(eq(workoutPlans.creatorId, userId))
+      .where(whereClause)
       .orderBy(desc(workoutPlans.createdAt));
   }
 
@@ -224,6 +433,7 @@ export class DatabaseStorage implements IStorage {
             exerciseOrder: ex.exerciseOrder || null,
             sets: ex.sets || null,
             reps: ex.reps || null,
+            weightKg: ex.weightKg ? String(ex.weightKg) : null,
             restSeconds: ex.restSeconds || null,
             notes: ex.notes || null,
           });
@@ -232,6 +442,64 @@ export class DatabaseStorage implements IStorage {
     }
 
     return plan;
+  }
+
+  async updateWorkoutPlan(id: number, trainerId: number, planData: any, daysData: any[]): Promise<WorkoutPlan | undefined> {
+    const [existingPlan] = await db.select().from(workoutPlans)
+      .where(and(eq(workoutPlans.id, id), eq(workoutPlans.creatorId, trainerId)))
+      .limit(1);
+
+    if (!existingPlan) return undefined;
+
+    const [updatedPlan] = await db.update(workoutPlans)
+      .set({
+        clientId: planData.clientId || null,
+        planName: planData.planName,
+        description: planData.description || null,
+        durationWeeks: planData.durationWeeks || null,
+        daysPerWeek: planData.daysPerWeek || null,
+        isActive: planData.isActive ?? existingPlan.isActive,
+      })
+      .where(eq(workoutPlans.id, id))
+      .returning();
+
+    const existingDays = await db.select({ id: workoutDays.id })
+      .from(workoutDays)
+      .where(eq(workoutDays.planId, id));
+
+    if (existingDays.length > 0) {
+      await db.delete(workoutDays).where(inArray(workoutDays.id, existingDays.map((day) => day.id)));
+    }
+
+    for (const dayData of daysData) {
+      const [day] = await db.insert(workoutDays).values({
+        planId: id,
+        dayNumber: dayData.dayNumber,
+        dayName: dayData.dayName || null,
+      }).returning();
+
+      for (const ex of dayData.exercises || []) {
+        await db.insert(workoutExercises).values({
+          workoutDayId: day.id,
+          exerciseSource: ex.exerciseSource || "exercisedb",
+          exerciseId: ex.exerciseId || null,
+          exerciseName: ex.exerciseName || null,
+          exerciseOrder: ex.exerciseOrder || null,
+          sets: ex.sets || null,
+          reps: ex.reps || null,
+          weightKg: ex.weightKg ? String(ex.weightKg) : null,
+          restSeconds: ex.restSeconds || null,
+          notes: ex.notes || null,
+        });
+      }
+    }
+
+    return updatedPlan;
+  }
+
+  async deleteWorkoutPlan(id: number, trainerId: number): Promise<void> {
+    await db.delete(workoutPlans)
+      .where(and(eq(workoutPlans.id, id), eq(workoutPlans.creatorId, trainerId)));
   }
 
   async getWorkoutLogs(userId: number): Promise<any[]> {
@@ -300,6 +568,96 @@ export class DatabaseStorage implements IStorage {
       imageUrl: log.imageUrl || null,
     }).returning();
     return result;
+  }
+
+  async getNutritionPlans(userId: number, userType: "trainer" | "client"): Promise<NutritionPlan[]> {
+    const whereClause = userType === "trainer"
+      ? eq(nutritionPlans.creatorId, userId)
+      : eq(nutritionPlans.clientId, userId);
+
+    return db.select().from(nutritionPlans)
+      .where(whereClause)
+      .orderBy(desc(nutritionPlans.createdAt));
+  }
+
+  async getNutritionPlanById(id: number): Promise<any> {
+    const [plan] = await db.select().from(nutritionPlans).where(eq(nutritionPlans.id, id)).limit(1);
+    if (!plan) return null;
+
+    const meals = await db.select().from(mealTemplates)
+      .where(eq(mealTemplates.nutritionPlanId, id))
+      .orderBy(asc(mealTemplates.id));
+
+    return { ...plan, meals };
+  }
+
+  async createNutritionPlan(planData: any, mealsData: any[]): Promise<NutritionPlan> {
+    const [plan] = await db.insert(nutritionPlans).values({
+      creatorId: planData.creatorId,
+      clientId: planData.clientId || null,
+      planName: planData.planName || null,
+      dailyCalories: planData.dailyCalories || null,
+      dailyProtein: planData.dailyProtein || null,
+      dailyCarbs: planData.dailyCarbs || null,
+      dailyFats: planData.dailyFats || null,
+      startDate: planData.startDate || null,
+      endDate: planData.endDate || null,
+      isActive: planData.isActive ?? true,
+    }).returning();
+
+    for (const meal of mealsData) {
+      await db.insert(mealTemplates).values({
+        nutritionPlanId: plan.id,
+        mealType: meal.mealType,
+        mealName: meal.mealName || null,
+        description: meal.description || null,
+        calories: meal.calories || null,
+        protein: meal.protein || null,
+        carbs: meal.carbs || null,
+        fats: meal.fats || null,
+      });
+    }
+
+    return plan;
+  }
+
+  async updateNutritionPlan(id: number, trainerId: number, planData: any, mealsData: any[]): Promise<NutritionPlan | undefined> {
+    const [plan] = await db.update(nutritionPlans).set({
+      clientId: planData.clientId || null,
+      planName: planData.planName || null,
+      dailyCalories: planData.dailyCalories || null,
+      dailyProtein: planData.dailyProtein || null,
+      dailyCarbs: planData.dailyCarbs || null,
+      dailyFats: planData.dailyFats || null,
+      startDate: planData.startDate || null,
+      endDate: planData.endDate || null,
+      isActive: planData.isActive ?? true,
+    }).where(and(eq(nutritionPlans.id, id), eq(nutritionPlans.creatorId, trainerId))).returning();
+
+    if (!plan) {
+      return undefined;
+    }
+
+    await db.delete(mealTemplates).where(eq(mealTemplates.nutritionPlanId, id));
+
+    for (const meal of mealsData) {
+      await db.insert(mealTemplates).values({
+        nutritionPlanId: id,
+        mealType: meal.mealType,
+        mealName: meal.mealName || null,
+        description: meal.description || null,
+        calories: meal.calories || null,
+        protein: meal.protein || null,
+        carbs: meal.carbs || null,
+        fats: meal.fats || null,
+      });
+    }
+
+    return plan;
+  }
+
+  async deleteNutritionPlan(id: number, trainerId: number): Promise<void> {
+    await db.delete(nutritionPlans).where(and(eq(nutritionPlans.id, id), eq(nutritionPlans.creatorId, trainerId)));
   }
 
   async getBodyMeasurements(userId: number): Promise<BodyMeasurement[]> {
@@ -498,6 +856,141 @@ export class DatabaseStorage implements IStorage {
     return { weightOverTime, caloriesOverTime };
   }
 
+  async getTrainerDashboard(trainerId: number): Promise<any> {
+    const linkedClients = await this.getTrainerClients(trainerId);
+    const activeClients = linkedClients.filter(tc => tc.status === "active" && tc.client);
+    const activeClientIds = activeClients.map(tc => tc.clientId);
+    const today = new Date().toISOString().split("T")[0];
+    const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+
+    const [
+      workoutPlansForActiveClients,
+      nutritionPlansForActiveClients,
+      customExerciseCounts,
+      trainerWorkoutCountThisWeek,
+      trainerWorkoutLogs,
+      trainerNutritionSummary,
+    ] = await Promise.all([
+      activeClientIds.length > 0
+        ? db.select().from(workoutPlans)
+            .where(and(
+              eq(workoutPlans.creatorId, trainerId),
+              isNotNull(workoutPlans.clientId),
+              inArray(workoutPlans.clientId, activeClientIds),
+              eq(workoutPlans.isActive, true),
+            ))
+        : Promise.resolve([]),
+      activeClientIds.length > 0
+        ? db.select().from(nutritionPlans)
+            .where(and(
+              eq(nutritionPlans.creatorId, trainerId),
+              isNotNull(nutritionPlans.clientId),
+              inArray(nutritionPlans.clientId, activeClientIds),
+              eq(nutritionPlans.isActive, true),
+            ))
+        : Promise.resolve([]),
+      db.select({ count: sql<number>`count(*)` })
+        .from(customExercises)
+        .where(eq(customExercises.trainerId, trainerId)),
+      db.select({ count: sql<number>`count(*)` })
+        .from(workoutLogs)
+        .where(and(eq(workoutLogs.userId, trainerId), gte(workoutLogs.completedAt, weekAgo))),
+      db.select().from(workoutLogs)
+        .where(eq(workoutLogs.userId, trainerId))
+        .orderBy(desc(workoutLogs.completedAt))
+        .limit(3),
+      this.getNutritionSummaryByDate(trainerId, today),
+    ]);
+
+    const clientSummaries = await Promise.all(activeClients.map(async (tc) => {
+      const overview = await this.getClientOverview(tc.clientId);
+      return {
+        clientId: tc.clientId,
+        name: overview?.client?.fullName || tc.client?.fullName || tc.client?.email || `Client #${tc.clientId}`,
+        email: overview?.client?.email || tc.client?.email || "",
+        currentWeight: overview?.latestWeight ?? null,
+        weeklyWorkouts: overview?.weeklyWorkouts || 0,
+        avgCalories: Math.round(overview?.avgCalories || 0),
+        goal: overview?.goal?.goalType ? overview.goal.goalType.replace("_", " ") : "Not set",
+      };
+    }));
+
+    const recentActivity = [];
+    for (const tc of activeClients) {
+      const clientName = tc.client?.fullName || tc.client?.email || `Client #${tc.clientId}`;
+      const [latestWorkout, latestMeal, latestMeasurement] = await Promise.all([
+        db.select().from(workoutLogs)
+          .where(eq(workoutLogs.userId, tc.clientId))
+          .orderBy(desc(workoutLogs.completedAt))
+          .limit(1),
+        db.select().from(nutritionLogs)
+          .where(eq(nutritionLogs.userId, tc.clientId))
+          .orderBy(desc(nutritionLogs.loggedAt))
+          .limit(1),
+        db.select().from(bodyMeasurements)
+          .where(eq(bodyMeasurements.userId, tc.clientId))
+          .orderBy(desc(bodyMeasurements.measurementDate))
+          .limit(1),
+      ]);
+
+      const workout = latestWorkout[0];
+      if (workout?.completedAt) {
+        recentActivity.push({
+          id: `workout-${tc.clientId}-${workout.id}`,
+          type: "workout",
+          clientId: tc.clientId,
+          clientName,
+          title: workout.notes || "Completed a workout",
+          occurredAt: workout.completedAt,
+        });
+      }
+
+      const meal = latestMeal[0];
+      if (meal?.loggedAt) {
+        recentActivity.push({
+          id: `nutrition-${tc.clientId}-${meal.id}`,
+          type: "nutrition",
+          clientId: tc.clientId,
+          clientName,
+          title: meal.foodName || `${meal.mealType} logged`,
+          occurredAt: meal.loggedAt,
+        });
+      }
+
+      const measurement = latestMeasurement[0];
+      if (measurement?.measurementDate && measurement.weightKg) {
+        recentActivity.push({
+          id: `measurement-${tc.clientId}-${measurement.id}`,
+          type: "measurement",
+          clientId: tc.clientId,
+          clientName,
+          title: `Updated weight to ${parseFloat(measurement.weightKg as string)} kg`,
+          occurredAt: measurement.measurementDate,
+        });
+      }
+    }
+
+    recentActivity.sort((a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime());
+
+    return {
+      activeClientCount: activeClients.length,
+      clientLimit: 10,
+      assignedWorkoutPlanCount: workoutPlansForActiveClients.length,
+      assignedNutritionPlanCount: nutritionPlansForActiveClients.length,
+      customExerciseCount: Number(customExerciseCounts[0]?.count || 0),
+      personalStats: {
+        workoutsThisWeek: Number(trainerWorkoutCountThisWeek[0]?.count || 0),
+        caloriesToday: trainerNutritionSummary.totalCalories || 0,
+        proteinToday: trainerNutritionSummary.totalProtein || 0,
+        carbsToday: trainerNutritionSummary.totalCarbs || 0,
+        fatsToday: trainerNutritionSummary.totalFats || 0,
+        recentWorkouts: trainerWorkoutLogs,
+      },
+      recentActivity: recentActivity.slice(0, 6),
+      clientSummaries,
+    };
+  }
+
   async getClientOverview(clientId: number): Promise<any> {
     const [client] = await db.select().from(users).where(eq(users.id, clientId)).limit(1);
     if (!client) return null;
@@ -519,6 +1012,17 @@ export class DatabaseStorage implements IStorage {
     const latestM = await this.getLatestMeasurement(clientId);
     const measurements = await this.getBodyMeasurements(clientId);
     const goals = await this.getGoalsByUser(clientId);
+    const workoutPlansForClient = await this.getWorkoutPlans(clientId, "client");
+    const nutritionPlansForClient = await this.getNutritionPlans(clientId, "client");
+    const activeWorkoutPlan = workoutPlansForClient.find((plan) => plan.isActive) || workoutPlansForClient[0] || null;
+    const activeNutritionPlanBase = nutritionPlansForClient.find((plan) => plan.isActive) || nutritionPlansForClient[0] || null;
+    const activeNutritionPlan = activeNutritionPlanBase
+      ? await this.getNutritionPlanById(activeNutritionPlanBase.id)
+      : null;
+    const recentNutritionLogs = await db.select().from(nutritionLogs)
+      .where(eq(nutritionLogs.userId, clientId))
+      .orderBy(desc(nutritionLogs.loggedAt))
+      .limit(6);
 
     const { passwordHash, ...safeClient } = client as any;
 
@@ -529,7 +1033,12 @@ export class DatabaseStorage implements IStorage {
       latestWeight: latestM?.weightKg ? parseFloat(latestM.weightKg as string) : null,
       goal: goals[0] || null,
       measurements: measurements.slice(0, 20),
+      assignedWorkoutPlans: workoutPlansForClient.slice(0, 6),
+      assignedNutritionPlans: nutritionPlansForClient.slice(0, 6),
+      activeWorkoutPlan,
+      activeNutritionPlan,
       recentWorkouts: wLogs.slice(0, 5),
+      recentNutritionLogs,
     };
   }
 }

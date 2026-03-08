@@ -86,6 +86,7 @@ export const workoutExercises = pgTable("workout_exercises", {
   exerciseOrder: integer("exercise_order"),
   sets: integer("sets"),
   reps: varchar("reps", { length: 50 }),
+  weightKg: decimal("weight_kg", { precision: 5, scale: 2 }),
   restSeconds: integer("rest_seconds"),
   notes: text("notes"),
 });
@@ -275,7 +276,11 @@ export const loginSchema = z.object({
   password: z.string().min(8, "Password must be at least 8 characters"),
 });
 export const registerSchema = z.object({
-  email: z.string().email("Invalid email address"),
+  email: z.string().min(1, "Email is required").refine((val) => {
+    // Basic email validation regex
+    const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    return re.test(val);
+  }, "Invalid email address"),
   password: z.string().min(8, "Password must be at least 8 characters"),
   userType: z.enum(["trainer", "client"]),
   fullName: z.string().min(1, "Full name is required"),

@@ -24,7 +24,9 @@ export default function WorkoutHistoryPage() {
 
       {logs && logs.length > 0 ? (
         <div className="space-y-2">
-          {logs.map((log: any) => (
+          {logs.map((log: any) => {
+            const exerciseCount = new Set((log.exerciseLogs || []).map((entry: any) => entry.exerciseName || entry.exerciseId)).size;
+            return (
             <Card key={log.id}>
               <CardContent className="p-4 flex items-center gap-4">
                 <div className="rounded-md bg-primary/10 p-2.5 shrink-0">
@@ -37,7 +39,7 @@ export default function WorkoutHistoryPage() {
                   </p>
                   {log.exerciseLogs && log.exerciseLogs.length > 0 && (
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      {log.exerciseLogs.length} exercises logged
+                      {exerciseCount} exercise{exerciseCount === 1 ? "" : "s"} logged
                     </p>
                   )}
                 </div>
@@ -47,7 +49,7 @@ export default function WorkoutHistoryPage() {
                 </div>
               </CardContent>
             </Card>
-          ))}
+          )})}
         </div>
       ) : (
         <Card>

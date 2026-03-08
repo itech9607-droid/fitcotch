@@ -11,25 +11,57 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Dumbbell, Plus, Loader2, Trash2 } from "lucide-react";
+import { Dumbbell, Plus, Loader2, Pencil, Trash2 } from "lucide-react";
 import type { CustomExercise } from "@shared/schema";
+
+const emptyForm = {
+  name: "",
+  description: "",
+  category: "strength" as string,
+  muscleGroups: "",
+  equipment: "",
+  imageUrl: "",
+  videoUrl: "",
+  instructions: "",
+};
 
 export default function TrainerExercisesPage() {
   const { user } = useAuth();
   const { toast } = useToast();
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [form, setForm] = useState({
-    name: "", description: "", category: "strength" as string,
-    muscleGroups: "", equipment: "", imageUrl: "", videoUrl: "", instructions: "",
-  });
+  const [editingExercise, setEditingExercise] = useState<CustomExercise | null>(null);
+  const [form, setForm] = useState(emptyForm);
 
   const { data: exercises, isLoading } = useQuery<CustomExercise[]>({
     queryKey: ["/api/exercises/custom"],
   });
 
-  const createMutation = useMutation({
+  const openCreateDialog = () => {
+    setEditingExercise(null);
+    setForm(emptyForm);
+    setDialogOpen(true);
+  };
+
+  const openEditDialog = (exercise: CustomExercise) => {
+    setEditingExercise(exercise);
+    setForm({
+      name: exercise.name,
+      description: exercise.description || "",
+      category: exercise.category,
+      muscleGroups: exercise.muscleGroups || "",
+      equipment: exercise.equipment || "",
+      imageUrl: exercise.imageUrl || "",
+      videoUrl: exercise.videoUrl || "",
+      instructions: exercise.instructions || "",
+    });
+    setDialogOpen(true);
+  };
+
+  const saveMutation = useMutation({
     mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/exercises/custom", {
+      const url = editingExercise ? `/api/exercises/custom/${editingExercise.id}` : "/api/exercises/custom";
+      const method = editingExercise ? "PUT" : "POST";
+      const res = await apiRequest(method, url, {
         ...form,
         trainerId: user!.id,
         muscleGroups: form.muscleGroups,
@@ -39,12 +71,15 @@ export default function TrainerExercisesPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/exercises/custom"] });
-      toast({ title: "Exercise created!" });
-      setForm({ name: "", description: "", category: "strength", muscleGroups: "", equipment: "", imageUrl: "", videoUrl: "", instructions: "" });
+      queryClient.invalidateQueries({ queryKey: ["/api/exercises/library"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+      toast({ title: editingExercise ? "Exercise updated!" : "Exercise created!" });
+      setForm(emptyForm);
+      setEditingExercise(null);
       setDialogOpen(false);
     },
     onError: () => {
-      toast({ title: "Failed to create exercise", variant: "destructive" });
+      toast({ title: editingExercise ? "Failed to update exercise" : "Failed to create exercise", variant: "destructive" });
     },
   });
 
@@ -54,6 +89,9 @@ export default function TrainerExercisesPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/exercises/custom"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/exercises/library"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/workouts/plans"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
       toast({ title: "Exercise deleted" });
     },
   });
@@ -64,12 +102,12 @@ export default function TrainerExercisesPage() {
         <h1 className="text-2xl font-bold" data-testid="text-custom-exercises-title">Custom Exercises</h1>
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
           <DialogTrigger asChild>
-            <Button size="sm" className="gap-1.5" data-testid="button-create-exercise">
+            <Button size="sm" className="gap-1.5" data-testid="button-create-exercise" onClick={openCreateDialog}>
               <Plus className="h-4 w-4" />New Exercise
             </Button>
           </DialogTrigger>
           <DialogContent className="max-h-[80vh] overflow-y-auto">
-            <DialogHeader><DialogTitle>Create Custom Exercise</DialogTitle></DialogHeader>
+            <DialogHeader><DialogTitle>{editingExercise ? "Edit Custom Exercise" : "Create Custom Exercise"}</DialogTitle></DialogHeader>
             <div className="space-y-4">
               <div className="space-y-1.5">
                 <Label>Name</Label>
@@ -113,8 +151,8 @@ export default function TrainerExercisesPage() {
                   <Input placeholder="https://..." value={form.videoUrl} onChange={e => setForm(f => ({ ...f, videoUrl: e.target.value }))} />
                 </div>
               </div>
-              <Button onClick={() => createMutation.mutate()} disabled={!form.name || createMutation.isPending} className="w-full" data-testid="button-save-exercise">
-                {createMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Create Exercise"}
+              <Button onClick={() => saveMutation.mutate()} disabled={!form.name || saveMutation.isPending} className="w-full" data-testid="button-save-exercise">
+                {saveMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : editingExercise ? "Save Changes" : "Create Exercise"}
               </Button>
             </div>
           </DialogContent>
@@ -138,9 +176,14 @@ export default function TrainerExercisesPage() {
                   <Badge variant="secondary" className="mt-1 text-[10px]">{ex.category}</Badge>
                   {ex.muscleGroups && <p className="text-xs text-muted-foreground mt-1">{ex.muscleGroups}</p>}
                 </div>
-                <Button size="icon" variant="ghost" onClick={() => deleteMutation.mutate(ex.id)}>
-                  <Trash2 className="h-4 w-4 text-muted-foreground" />
-                </Button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <Button size="icon" variant="ghost" onClick={() => openEditDialog(ex)} data-testid={`button-edit-exercise-${ex.id}`}>
+                    <Pencil className="h-4 w-4 text-muted-foreground" />
+                  </Button>
+                  <Button size="icon" variant="ghost" onClick={() => deleteMutation.mutate(ex.id)} data-testid={`button-delete-exercise-${ex.id}`}>
+                    <Trash2 className="h-4 w-4 text-muted-foreground" />
+                  </Button>
+                </div>
               </CardContent>
             </Card>
           ))}

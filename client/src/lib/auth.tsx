@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from "react";
-import { apiRequest } from "./queryClient";
+import { apiRequest, queryClient } from "./queryClient";
 
 interface AuthUser {
   id: number;
@@ -70,6 +70,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = async () => {
     await apiRequest("POST", "/api/auth/logout");
     setUser(null);
+    // Clear all React Query cache to prevent showing old user's data
+    queryClient.clear();
   };
 
   return (
