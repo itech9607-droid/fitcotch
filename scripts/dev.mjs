@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const require = createRequire(import.meta.url);
-const tsxCliPath = require.resolve("tsx/dist/cli.mjs");
+const tsxCliPath = require.resolve("tsx/cli");
 const envPath = resolve(process.cwd(), ".env");
 
 if (existsSync(envPath)) {
@@ -16,6 +16,9 @@ if (existsSync(envPath)) {
     process.env[key] = rest.join("=").trim();
   }
 }
+
+// Force development mode for dev server
+process.env.NODE_ENV = "development";
 
 const child = spawn(process.execPath, [tsxCliPath, "server/index.ts"], {
   stdio: "inherit",
