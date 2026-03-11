@@ -17,6 +17,15 @@ export default function TrackingPage() {
   const { user } = useAuth();
   const { toast } = useToast();
   const today = format(new Date(), "yyyy-MM-dd");
+  const [activeTab, setActiveTab] = useState("activity");
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const tab = params.get("tab");
+    if (tab === "measurements" || tab === "activity" || tab === "progress") {
+      setActiveTab(tab);
+    }
+  }, []);
 
   const [activityForm, setActivityForm] = useState({
     logDate: today, steps: 0, activeMinutes: 0, waterMl: 0, sleepHours: 0,
@@ -84,7 +93,7 @@ export default function TrackingPage() {
     <div className="space-y-4 pb-20 md:pb-0">
       <h1 className="text-2xl font-bold" data-testid="text-tracking-title">Tracking</h1>
 
-      <Tabs defaultValue="activity">
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList className="w-full grid grid-cols-3">
           <TabsTrigger value="activity" data-testid="tab-activity">Activity</TabsTrigger>
           <TabsTrigger value="measurements" data-testid="tab-measurements">Measurements</TabsTrigger>
@@ -190,7 +199,13 @@ export default function TrackingPage() {
                   </div>
                 ))}
               </div>
-              <Button onClick={() => measurementMutation.mutate()} disabled={measurementMutation.isPending || !measurementForm.weightKg} className="w-full" data-testid="button-save-measurement">
+              <Button
+                onClick={() => measurementMutation.mutate()}
+                disabled={measurementMutation.isPending || !measurementForm.weightKg}
+                variant={!measurementForm.weightKg ? "secondary" : "default"}
+                className="w-full"
+                data-testid="button-save-measurement"
+              >
                 {measurementMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Save Measurement"}
               </Button>
             </CardContent>
@@ -219,12 +234,13 @@ export default function TrackingPage() {
                     <TrendingUp className="h-5 w-5 text-primary" />
                   </div>
                   <p className="text-sm font-medium mb-1">Track your transformation</p>
-                  <p className="text-xs text-muted-foreground mb-4">Log at least 2 weight measurements to see your progress chart</p>
-                  <Button size="sm" variant="outline" onClick={() => {
-                    const tab = document.querySelector('[data-testid="tab-measurements"]') as HTMLButtonElement;
-                    tab?.click();
-                  }} data-testid="button-start-measuring">
-                    Start First Measurement
+                  <p className="text-xs text-muted-foreground mb-4">
+                    {measurements?.length === 1
+                      ? "One more to go! Log another measurement to see your progress chart."
+                      : "Log at least 2 weight measurements to see your progress chart."}
+                  </p>
+                  <Button size="sm" variant="outline" onClick={() => setActiveTab("measurements")} data-testid="button-start-measuring">
+                    {measurements?.length === 1 ? "Add Second Measurement" : "Start First Measurement"}
                   </Button>
                 </div>
               )}

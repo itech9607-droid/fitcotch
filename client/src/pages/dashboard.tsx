@@ -8,6 +8,7 @@ import { Link } from "wouter";
 import {
   Activity,
   ArrowRight,
+  ChevronRight,
   Droplets,
   Dumbbell,
   Footprints,
@@ -369,6 +370,10 @@ function ClientDashboard({ user }: { user: DashboardUser }) {
     queryKey: ["/api/measurements/latest"],
   });
 
+  const { data: plans } = useQuery<any[]>({
+    queryKey: ["/api/nutrition/plans"],
+  });
+
   const { data: recentWorkouts } = useQuery<any>({
     queryKey: ["/api/workouts/logs"],
   });
@@ -376,14 +381,17 @@ function ClientDashboard({ user }: { user: DashboardUser }) {
   const isLoading = goalsLoading || nutritionLoading || activityLoading;
 
   const goal = goals && goals.length > 0 ? goals[0] : null;
+  const activePlan = plans?.find((plan) => plan.isActive) || plans?.[0];
+
+  const calorieTarget = activePlan?.dailyCalories || goal?.targetCalories || 2000;
+  const proteinTarget = activePlan?.dailyProtein || goal?.targetProtein || 150;
+  const carbsTarget = activePlan?.dailyCarbs || goal?.targetCarbs || 200;
+  const fatsTarget = activePlan?.dailyFats || goal?.targetFats || 60;
+
   const caloriesConsumed = todayNutrition?.totalCalories || 0;
-  const calorieTarget = goal?.targetCalories || 2000;
   const proteinConsumed = todayNutrition?.totalProtein || 0;
-  const proteinTarget = goal?.targetProtein || 150;
   const carbsConsumed = todayNutrition?.totalCarbs || 0;
-  const carbsTarget = goal?.targetCarbs || 200;
   const fatsConsumed = todayNutrition?.totalFats || 0;
-  const fatsTarget = goal?.targetFats || 60;
   const waterMl = todayActivity?.waterMl || 0;
   const steps = todayActivity?.steps || 0;
   const sleepHours = todayActivity?.sleepHours || 0;
@@ -464,9 +472,16 @@ function ClientDashboard({ user }: { user: DashboardUser }) {
       {currentWeight && targetWeight && (
         <Card>
           <CardContent className="p-4">
-            <div className="flex items-center gap-2 mb-3">
-              <Scale className="h-4 w-4 text-primary" />
-              <span className="text-sm font-medium">Weight Progress</span>
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <div className="flex items-center gap-2">
+                <Scale className="h-4 w-4 text-primary" />
+                <span className="text-sm font-medium">Weight Progress</span>
+              </div>
+              <Link href="/tracking?tab=measurements">
+                <Button variant="ghost" size="sm" className="h-7 text-xs gap-1">
+                  Update <ChevronRight className="h-3 w-3" />
+                </Button>
+              </Link>
             </div>
             <div className="flex items-center justify-between text-sm mb-2">
               <span className="font-semibold" data-testid="text-current-weight">{currentWeight} kg</span>
@@ -497,7 +512,9 @@ function ClientDashboard({ user }: { user: DashboardUser }) {
           { icon: Moon, label: "Sleep", value: sleepHours, target: 8, unit: "hrs", color: "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400" },
           { icon: Activity, label: "Active", value: todayActivity?.activeMinutes || 0, target: 30, unit: "min", color: "bg-orange-500/10 text-orange-600 dark:text-orange-400" },
         ].map((stat) => {
-          const pct = stat.target ? Math.min(100, Math.round((stat.value / stat.target) * 100)) : 0;
+          const rawPct = stat.target ? (stat.value / stat.target) * 100 : 0;
+          const pct = Math.min(100, Math.round(rawPct));
+          const pctDisplay = pct === 0 && rawPct > 0 ? "< 1" : pct;
           return (
             <Card key={stat.label}>
               <CardContent className="p-4">
@@ -514,7 +531,7 @@ function ClientDashboard({ user }: { user: DashboardUser }) {
                   <div className="h-1.5 bg-muted rounded-full overflow-hidden">
                     <div className={`h-full rounded-full transition-all duration-500 ${stat.color.includes("cyan") ? "bg-cyan-500" : stat.color.includes("green") ? "bg-green-500" : stat.color.includes("indigo") ? "bg-indigo-500" : "bg-orange-500"}`} style={{ width: `${pct}%` }} />
                   </div>
-                  <p className="text-[10px] text-muted-foreground mt-1">{pct}% of {stat.target.toLocaleString()} {stat.unit}</p>
+                  <p className="text-[10px] text-muted-foreground mt-1">{pctDisplay}% of {stat.target.toLocaleString()} {stat.unit}</p>
                 </div>
               </CardContent>
             </Card>

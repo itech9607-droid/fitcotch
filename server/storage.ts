@@ -113,7 +113,7 @@ export class DatabaseStorage implements IStorage {
         measurementDate: bodyMeasurements.measurementDate,
       }).from(bodyMeasurements)
         .where(inArray(bodyMeasurements.userId, clientIds))
-        .orderBy(desc(bodyMeasurements.measurementDate)),
+        .orderBy(desc(bodyMeasurements.measurementDate), desc(bodyMeasurements.id)),
       db.select({
         userId: workoutLogs.userId,
         count: sql<number>`count(*)`,
@@ -141,6 +141,18 @@ export class DatabaseStorage implements IStorage {
       }
     }
 
+    // Fallback: if no body measurement, use currentWeight from goals
+    const goalWeightByUser = new Map<number, number | null>();
+    const goalWeightRows = await db.select({
+      userId: userGoals.userId,
+      currentWeight: userGoals.currentWeight,
+    }).from(userGoals).where(inArray(userGoals.userId, clientIds)).orderBy(desc(userGoals.createdAt));
+    for (const row of goalWeightRows) {
+      if (!goalWeightByUser.has(row.userId)) {
+        goalWeightByUser.set(row.userId, row.currentWeight ? parseFloat(row.currentWeight as string) : null);
+      }
+    }
+
     const workoutCountByUser = new Map<number, number>();
     for (const row of workoutCountRows) {
       workoutCountByUser.set(row.userId, Number(row.count || 0));
@@ -162,7 +174,7 @@ export class DatabaseStorage implements IStorage {
     for (const client of clientRows) {
       summaryMap.set(client.id, {
         client,
-        currentWeight: latestWeightByUser.get(client.id) ?? null,
+        currentWeight: latestWeightByUser.get(client.id) ?? goalWeightByUser.get(client.id) ?? null,
         weeklyWorkouts: workoutCountByUser.get(client.id) || 0,
         avgCalories: Math.round((caloriesByUser.get(client.id) || 0) / 7),
         goal: latestGoalByUser.get(client.id) || "Not set",
@@ -663,13 +675,13 @@ export class DatabaseStorage implements IStorage {
   async getBodyMeasurements(userId: number): Promise<BodyMeasurement[]> {
     return db.select().from(bodyMeasurements)
       .where(eq(bodyMeasurements.userId, userId))
-      .orderBy(desc(bodyMeasurements.measurementDate));
+      .orderBy(desc(bodyMeasurements.measurementDate), desc(bodyMeasurements.id));
   }
 
   async getLatestMeasurement(userId: number): Promise<BodyMeasurement | undefined> {
     const [m] = await db.select().from(bodyMeasurements)
       .where(eq(bodyMeasurements.userId, userId))
-      .orderBy(desc(bodyMeasurements.measurementDate))
+      .orderBy(desc(bodyMeasurements.measurementDate), desc(bodyMeasurements.id))
       .limit(1);
     return m;
   }
@@ -873,21 +885,21 @@ export class DatabaseStorage implements IStorage {
     ] = await Promise.all([
       activeClientIds.length > 0
         ? db.select().from(workoutPlans)
-            .where(and(
-              eq(workoutPlans.creatorId, trainerId),
-              isNotNull(workoutPlans.clientId),
-              inArray(workoutPlans.clientId, activeClientIds),
-              eq(workoutPlans.isActive, true),
-            ))
+          .where(and(
+            eq(workoutPlans.creatorId, trainerId),
+            isNotNull(workoutPlans.clientId),
+            inArray(workoutPlans.clientId, activeClientIds),
+            eq(workoutPlans.isActive, true),
+          ))
         : Promise.resolve([]),
       activeClientIds.length > 0
         ? db.select().from(nutritionPlans)
-            .where(and(
-              eq(nutritionPlans.creatorId, trainerId),
-              isNotNull(nutritionPlans.clientId),
-              inArray(nutritionPlans.clientId, activeClientIds),
-              eq(nutritionPlans.isActive, true),
-            ))
+          .where(and(
+            eq(nutritionPlans.creatorId, trainerId),
+            isNotNull(nutritionPlans.clientId),
+            inArray(nutritionPlans.clientId, activeClientIds),
+            eq(nutritionPlans.isActive, true),
+          ))
         : Promise.resolve([]),
       db.select({ count: sql<number>`count(*)` })
         .from(customExercises)
@@ -1030,7 +1042,7 @@ export class DatabaseStorage implements IStorage {
       client: safeClient,
       weeklyWorkouts: wLogs.length,
       avgCalories,
-      latestWeight: latestM?.weightKg ? parseFloat(latestM.weightKg as string) : null,
+      latestWeight: latestM?.weightKg ? parseFloat(latestM.weightKg as string) : (goals[0]?.currentWeight ? parseFloat(goals[0].currentWeight as string) : null),
       goal: goals[0] || null,
       measurements: measurements.slice(0, 20),
       assignedWorkoutPlans: workoutPlansForClient.slice(0, 6),
